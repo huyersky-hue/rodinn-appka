@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <title>Family HUB</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; background: #f5f5f7; color: #111; }
+    header { background: #1f2937; color: white; padding: 16px; }
+    .container { max-width: 760px; margin: 0 auto; padding: 16px; }
+    .card { background: white; border-radius: 14px; padding: 14px; margin-bottom: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+    h1, h2, h3 { margin: 0 0 10px; }
+    select, input, button { width: 100%; padding: 12px; margin: 6px 0; box-sizing: border-box; border-radius: 10px; border: 1px solid #d1d5db; }
+    button { background: #2563eb; color: white; border: none; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: default; }
+    ul { list-style: none; padding: 0; margin: 0; }
+    li { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px; margin: 8px 0; display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+    .meta { font-size: 12px; color: #6b7280; margin-top: 4px; }
+    .done { text-decoration: line-through; opacity: .6; }
+    .row { display: flex; gap: 8px; }
+    .row > * { flex: 1; }
+    .tag { font-size: 12px; padding: 4px 8px; border-radius: 999px; background: #eef2ff; color: #3730a3; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Family HUB</h1>
+    <div id="currentUser">Aktivní člen: nikdo</div>
+  </header>
+
+  <div class="container">
+    <div class="card">
+      <h2>Kdo právě zapisuje</h2>
+      <select id="memberSelect">
+        <option value="">Vyberte člena rodiny</option>
+        <option>Áňa</option>
+        <option>Víťa</option>
+        <option>Mamka</option>
+        <option>Taťka</option>
+      </select>
+    </div>
+
+    <div class="card">
+      <h2>Nákupy</h2>
+      <input id="shoppingInput" placeholder="Např. mléko, tempery, sešit A4">
+      <button id="addShoppingBtn">Přidat do nákupů</button>
+      <ul id="shoppingList"></ul>
+    </div>
+
+    <div class="card">
+      <h2>Úkoly</h2>
+      <input id="taskInput" placeholder="Např. vyzvednout balík">
+      <div class="row">
+        <select id="taskAssignee">
+          <option value="">Komu přiřadit</option>
+          <option>Áňa</option>
+          <option>Víťa</option>
+          <option>Mamka</option>
+          <option>Taťka</option>
+        </select>
+        <input id="taskDate" type="date">
+      </div>
+      <button id="addTaskBtn">Přidat úkol</button>
+      <ul id="taskList"></ul>
+    </div>
+
+    <div class="card">
+      <h2>Kalendář</h2>
+      <input id="eventTitle" placeholder="Např. třídní schůzky">
+      <div class="row">
+        <input id="eventDate" type="date">
+        <input id="eventTime" type="time">
+      </div>
+      <button id="addEventBtn">Přidat událost</button>
+      <ul id="eventList"></ul>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/12.11.0/firebase-app.js";
+    import {
+      getFirestore, collection, addDoc, onSnapshot, updateDoc, doc, orderBy, query, serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/12.11.0/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBlOn4HgBKnQh6sXt1nTo2lQkg5J5j5vow",
+      authDomain: "family-hub-fb7d9.firebaseapp.com",
+      projectId: "family-hub-fb7d9",
+      storageBucket: "family-hub-fb7d9.firebasestorage.app",
+      messagingSenderId: "902608973987",
+      appId: "1:902608973987:web:ee85645b61667e8e400f16"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    const memberSelect = document.getElementById("memberSelect");
+    const currentUser = document.getElementById("currentUser");
+
+    const shoppingInput = document.getElementById("shoppingInput");
+    const addShoppingBtn = document.getElementById("addShoppingBtn");
+    const shoppingList = document.getElementById("shoppingList");
+
+    const taskInput = document.getElementById("taskInput");
+    const taskAssignee = document.getElementById("taskAssignee");
+    const taskDate = document.getElementById("taskDate");
+    const addTaskBtn = document.getElementById("addTaskBtn");
+    const taskList = document.getElementById("taskList");
+
+    const eventTitle = document.getElementById("eventTitle");
+    const eventDate = document.getElementById("eventDate");
+    const eventTime = document.getElementById("eventTime");
+    const addEventBtn = document.getElementById("addEventBtn");
+    const eventList = document.getElementById("eventList");
+
+    let activeMember = localStorage.getItem("familyHubMember") || "";
+    memberSelect.value = activeMember;
+    renderMember();
+
+    memberSelect.addEventListener("change", () => {
+      activeMember = memberSelect.value;
+      localStorage.setItem("familyHubMember", activeMember);
+      renderMember();
+    });
+
+    function renderMember() {
+      currentUser.textContent = activeMember
+        ? `Aktivní člen: ${activeMember}`
+        : "Aktivní člen: nikdo";
+    }
+
+    function requireMember() {
+      if (!activeMember) {
+        alert("Nejdřív vyberte člena rodiny.");
+        return false;
+      }
+      return true;
+    }
+
+    addShoppingBtn.addEventListener("click", async () => {
+      if (!requireMember()) return;
+      const text = shoppingInput.value.trim();
+      if (!text) return;
+
+      await addDoc(collection(db, "shopping"), {
+        text,
+        by: activeMember,
+        done: false,
+        createdAt: serverTimestamp()
+      });
+
+      shoppingInput.value = "";
+    });
+
+    addTaskBtn.addEventListener("click", async () => {
+      if (!requireMember()) return;
+      const text = taskInput.value.trim();
+      if (!text) return;
+
+      await addDoc(collection(db, "tasks"), {
+        text,
+        by: activeMember,
+        assignee: taskAssignee.value || "",
+        dueDate: taskDate.value || "",
+        done: false,
+        createdAt: serverTimestamp()
+      });
+
+      taskInput.value = "";
+      taskAssignee.value = "";
+      taskDate.value = "";
+    });
+
+    addEventBtn.addEventListener("click", async () => {
+      if (!requireMember()) return;
+      const title = eventTitle.value.trim();
+      if (!title) return;
+
+      await addDoc(collection(db, "events"), {
+        title,
+        by: activeMember,
+        date: eventDate.value || "",
+        time: eventTime.value || "",
+        done: false,
+        createdAt: serverTimestamp()
+      });
+
+      eventTitle.value = "";
+      eventDate.value = "";
+      eventTime.value = "";
+    });
+
+    onSnapshot(query(collection(db, "shopping"), orderBy("createdAt", "desc")), (snap) => {
+      shoppingList.innerHTML = "";
+      snap.forEach((item) => {
+        const data = item.data();
+        const li = document.createElement("li");
+        li.innerHTML = `
+          <div>
+            <div class="${data.done ? "done" : ""}">${escapeHtml(data.text)}</div>
+            <div class="meta">Přidal: ${escapeHtml(data.by || "?")}</div>
+          </div>
+          <button style="width:auto" data-id="${item.id}">${data.done ? "Vrátit" : "Hotovo"}</button>
+        `;
+        li.querySelector("button").addEventListener("click", async () => {
+          await updateDoc(doc(db, "shopping", item.id), { done: !data.done });
+        });
+        shoppingList.appendChild(li);
+      });
+    });
+
+    onSnapshot(query(collection(db, "tasks"), orderBy("createdAt", "desc")), (snap) => {
+      taskList.innerHTML = "";
+      snap.forEach((item) => {
+        const data = item.data();
+        const li = document.createElement("li");
+        li.innerHTML = `
+          <div>
+            <div class="${data.done ? "done" : ""}">${escapeHtml(data.text)}</div>
+            <div class="meta">Přidal: ${escapeHtml(data.by || "?")} | Komu: ${escapeHtml(data.assignee || "nikomu")} | Termín: ${escapeHtml(data.dueDate || "bez data")}</div>
+          </div>
+          <button style="width:auto" data-id="${item.id}">${data.done ? "Vrátit" : "Hotovo"}</button>
+        `;
+        li.querySelector("button").addEventListener("click", async () => {
+          await updateDoc(doc(db, "tasks", item.id), { done: !data.done });
+        });
+        taskList.appendChild(li);
+      });
+    });
+
+    onSnapshot(query(collection(db, "events"), orderBy("createdAt", "desc")), (snap) => {
+      eventList.innerHTML = "";
+      snap.forEach((item) => {
+        const data = item.data();
+        const li = document.createElement("li");
+        li.innerHTML = `
+          <div>
+            <div>${escapeHtml(data.title)}</div>
+            <div class="meta">Přidal: ${escapeHtml(data.by || "?")} | ${escapeHtml(data.date || "bez data")} ${escapeHtml(data.time || "")}</div>
+          </div>
+          <span class="tag">Událost</span>
+        `;
+        eventList.appendChild(li);
+      });
+    });
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (m) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#039;"
+      }[m]));
+    }
+  </script>
+</body>
+</html>
